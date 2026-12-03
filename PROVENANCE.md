@@ -1,26 +1,31 @@
-# PROVENANCE — feature/runtime-display-mode
+# PROVENANCE — displaymode-kernel
 
-## External documents consulted (public only)
+Every non-trivial constant is listed with its public source.
+No third-party driver or hobby-OS source was consulted.
 
-1. Bochs VBE / Dispi interface (public documentation of the Bochs Graphics Adapter registers)
-   - Index port 0x01CE, data port 0x01CF
-   - Indexes: ID=0, XRES=1, YRES=2, BPP=3, ENABLE=4, BANK=5, VIRT_WIDTH=6, VIRT_HEIGHT=7, X_OFFSET=8, Y_OFFSET=9
-   - ENABLE bits: 0x01 = enabled, 0x40 = linear framebuffer, 0x80 = no-clear-memory
-   - Sequence used: disable → write XRES/YRES/BPP/VIRT_* → enable with LFB; read-back XRES to confirm.
-
-2. PCI configuration mechanism #1 (public PCI Local Bus Specification)
-   - Address port 0xCF8, data port 0xCFC
-   - Address format 0x80000000 | (bus<<16) | (dev<<11) | (func<<8) | (reg & 0xFC)
-   - Target device: vendor 0x1234 / device 0x1111 (Bochs/QEMU std VGA), BAR0 for LFB base.
-
-## Source code provenance
-
-- No third-party display-driver source code was consulted or copied.
-- Implementation derived solely from:
-  - display_mode_SPEC_nocode.md (functional requirements R1–R7 + hardware notes)
-  - Existing zero repository sources (drivers.asm, constants.inc, kernel.asm) on main
-  - The two public hardware interfaces listed above
+| Constant | Value | Public document | Section / note |
+|---|---|---|---|
+| VBE_DISPI_IOPORT_INDEX | 0x01CE | Bochs VBE Extensions (OSDev / Bochs docs) | Index port |
+| VBE_DISPI_IOPORT_DATA | 0x01CF | Bochs VBE Extensions | Data port |
+| VBE_DISPI_INDEX_ID | 0 | Bochs VBE Extensions | Version probe |
+| VBE_DISPI_INDEX_XRES | 1 | Bochs VBE Extensions | Width |
+| VBE_DISPI_INDEX_YRES | 2 | Bochs VBE Extensions | Height |
+| VBE_DISPI_INDEX_BPP | 3 | Bochs VBE Extensions | Bits per pixel |
+| VBE_DISPI_INDEX_ENABLE | 4 | Bochs VBE Extensions | Enable register |
+| VBE_DISPI_DISABLED | 0x00 | Bochs VBE Extensions | Must disable before changing XRES/YRES/BPP |
+| VBE_DISPI_ENABLED | 0x01 | Bochs VBE Extensions | Enable bit |
+| VBE_DISPI_LFB_ENABLED | 0x40 | Bochs VBE Extensions | Linear framebuffer bit |
+| VBE_DISPI_ENABLE_LFB | 0x41 | Bochs VBE Extensions | ENABLED \| LFB_ENABLED |
+| PCI_CONFIG_ADDRESS | 0xCF8 | PCI Local Bus Specification | Configuration mechanism #1 address port |
+| PCI_CONFIG_DATA | 0xCFC | PCI Local Bus Specification | Configuration mechanism #1 data port |
+| PCI_VENDOR_BOCHS | 0x1234 | QEMU / Bochs std VGA device ID | Vendor ID |
+| PCI_DEVICE_BOCHS | 0x1111 | QEMU / Bochs std VGA device ID | Device ID |
+| MB_HEADER_MAGIC | 0x1BADB002 | Multiboot 1 Specification | Header magic |
+| MB_BOOTLOADER_MAGIC | 0x2BADB002 | Multiboot 1 Specification | EAX on entry |
+| COM1_PORT | 0x3F8 | IBM PC serial port assignment | Debug / serial console |
+| PS2_DATA | 0x60 | IBM PS/2 (i8042) controller | Data port |
+| PS2_STATUS | 0x64 | IBM PS/2 (i8042) controller | Status / command port |
 
 ## Legal note
-
-The functional idea of runtime display-mode change while applications continue running is associated with the US 5,420,605 family (continuations US 5,648,795 and US 5,767,834). Public databases list these patents as expired; that is an assumption, not a legal conclusion. No legal claims are made in code or commit messages. Counsel review is required before any commercial use. The temporary “zoom then snap back” subject matter of US 5,767,834 is deliberately out of scope.
+Feature concept is long-established. **Needs counsel review.**  
+No temporary “zoom then snap back” magnifier is implemented (out of scope).
