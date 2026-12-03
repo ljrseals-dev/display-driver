@@ -22,6 +22,7 @@ extern serial_write_cstr
 extern serial_write_hex64
 extern serial_write_dec
 extern fb_init
+extern fb_set_res
 extern fb_clear_app
 extern fb_draw_hud_bar
 extern fb_console_clear
@@ -272,6 +273,12 @@ kernel_main:
     jnz     .do_clear
 
     lea     rdi, [rel line_buf]
+    lea     rsi, [rel cmd_str_mode]
+    call    str_startswith
+    test    eax, eax
+    jnz     .do_mode
+
+    lea     rdi, [rel line_buf]
     lea     rsi, [rel cmd_str_asm]
     call    str_eq
     test    eax, eax
@@ -383,6 +390,66 @@ kernel_main:
 
 .do_clear:
     call    fb_console_clear
+    jmp     .shell_loop
+
+; mode 640 | mode 800 | mode 1024  -> set visible resolution (pitch fixed)
+.do_mode:
+    ; line_buf starts with "mode "; skip prefix
+    lea     rdi, [rel line_buf]
+    add     rdi, 5                      ; past "mode "
+    ; skip spaces
+.mode_skip:
+    cmp     byte [rdi], " "
+    jne     .mode_parse
+    inc     rdi
+    jmp     .mode_skip
+.mode_parse:
+    ; parse simple decimal width
+    xor     eax, eax
+    xor     ecx, ecx
+.mode_digit:
+    mov     cl, [rdi]
+    cmp     cl, "0"
+    jb      .mode_got
+    cmp     cl, "9"
+    ja      .mode_got
+    imul    eax, 10
+    sub     cl, "0"
+    add     eax, ecx
+    inc     rdi
+    jmp     .mode_digit
+.mode_got:
+    cmp     eax, 640
+    je      .mode_640
+    cmp     eax, 800
+    je      .mode_800
+    cmp     eax, 1024
+    je      .mode_1024
+    lea     rdi, [rel msg_mode_bad]
+    call    console_write_cstr
+    jmp     .shell_loop
+.mode_640:
+    mov     edi, 640
+    mov     esi, 480
+    jmp     .mode_call
+.mode_800:
+    mov     edi, 800
+    mov     esi, 600
+    jmp     .mode_call
+.mode_1024:
+    mov     edi, 1024
+    mov     esi, 768
+.mode_call:
+    call    fb_set_res
+    test    eax, eax
+    jnz     .mode_fail
+    call    fb_console_clear
+    lea     rdi, [rel msg_mode_ok]
+    call    console_write_cstr
+    jmp     .shell_loop
+.mode_fail:
+    lea     rdi, [rel msg_mode_bad]
+    call    console_write_cstr
     jmp     .shell_loop
 
 .do_selftest:
@@ -1393,8 +1460,11 @@ name_mach:          db "mach-trap", 0
 msg_mu_ok:          db "[mach] Ring-3 trap test: PASS (11 sandbox checks + kernel payload verify)", 10, 0
 msg_mu_fail:        db "[mach] Ring-3 trap test: FAIL, exit/failed-check code = ", 0
 cmd_str_clear:      db "clear", 0
+cmd_str_mode:       db "mode ", 0
 cmd_str_asm:        db "asm", 0
 cmd_str_mouse:      db "run mouse", 0
+msg_mode_ok:        db "[mode] resolution set", 10, 0
+msg_mode_bad:       db "[mode] unsupported (use 640, 800 or 1024)", 10, 0
 cmd_str_pf:         db "run pf", 0
 cmd_str_hang:       db "run hang", 0
 cmd_str_ud:         db "run ud", 0

@@ -5,7 +5,7 @@ OBJCOPY := objcopy
 SRC_DIR := src
 BUILD   := build
 AFLAGS  := -f elf64 -I$(SRC_DIR)/
-LDFLAGS := -m elf_x86_64 -T linker.ld --gc-sections -u fb_set_mode -s -z max-page-size=0x1000 -z noexecstack
+LDFLAGS := -m elf_x86_64 -T linker.ld --gc-sections -s -z max-page-size=0x1000 -z noexecstack
 
 ELF64   := $(BUILD)/zero-app-os.elf64
 ELF     := $(BUILD)/zero-app-os.elf
@@ -17,7 +17,6 @@ OBJS := \
 	$(BUILD)/avx_asm.o \
 	$(BUILD)/ap_trampoline.o \
 	$(BUILD)/drivers.o \
-	$(BUILD)/display_mode.o \
 	$(BUILD)/sandbox.o \
 	$(BUILD)/uasm.o \
 	$(BUILD)/demos.o \

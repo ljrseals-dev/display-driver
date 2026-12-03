@@ -26,6 +26,7 @@ global serial_write_cstr
 global serial_write_hex64
 global serial_write_dec
 global fb_init
+global fb_set_res
 global fb_clear_app
 global fb_blit_160x120_6x
 global fb_blit_160x120_4x
@@ -54,6 +55,8 @@ global ps2_pop_key
 global ps2_flush_keys
 global qemu_shutdown
 global g_lfb_phys
+global g_fb_w, g_fb_h, g_fb_prev_w, g_fb_prev_h
+global g_draw_lock
 global g_apic_base
 global g_tsc_hz
 global g_tsc_mhz
@@ -237,6 +240,11 @@ fb_init:
 
 .program_bga:
     mov     [rel g_lfb_phys], r12
+    mov     dword [rel g_fb_w], FB_WIDTH
+    mov     dword [rel g_fb_h], FB_HEIGHT
+    mov     dword [rel g_fb_prev_w], FB_WIDTH
+    mov     dword [rel g_fb_prev_h], FB_HEIGHT
+    mov     byte  [rel g_draw_lock], 0
 
     ; Program Bochs VBE Dispi -> 1024 x 768 x 32bpp LFB
     mov     di, VBE_DISPI_INDEX_ENABLE
@@ -286,6 +294,114 @@ fb_init:
     call    fb_clear_app
 
     mov     rax, r12
+    pop     r12
+    pop     rbx
+    ret
+
+; int fb_set_res(uint32 w in edi, uint32 h in esi)
+; 32bpp only; keeps VIRT_WIDTH=1024 / VIRT_HEIGHT=768 so stride stays FB_STRIDE.
+; Per SPEC: disable -> program -> enable LFB -> read-back XRES to confirm.
+; eax = 0 on success, -1 if unsupported or hardware reject.
+; Clobbers caller-saved; preserves rbx, r12+.
+fb_set_res:
+    push    rbx
+    push    r12
+    mov     ebx, edi                    ; w
+    mov     r12d, esi                   ; h
+    ; validate allowed modes only (fit inside existing mapping)
+    cmp     ebx, 640
+    jne     .chk800
+    cmp     r12d, 480
+    je      .ok
+    jmp     .bad
+.chk800:
+    cmp     ebx, 800
+    jne     .chk1024
+    cmp     r12d, 600
+    je      .ok
+    jmp     .bad
+.chk1024:
+    cmp     ebx, 1024
+    jne     .bad
+    cmp     r12d, 768
+    jne     .bad
+.ok:
+    ; save previous (SPEC R7 path)
+    mov     eax, [rel g_fb_w]
+    mov     [rel g_fb_prev_w], eax
+    mov     eax, [rel g_fb_h]
+    mov     [rel g_fb_prev_h], eax
+    ; quiesce drawing
+    mov     byte [rel g_draw_lock], 1
+    ; disable output
+    mov     di, VBE_DISPI_INDEX_ENABLE
+    mov     si, VBE_DISPI_DISABLED
+    call    bga_write
+    ; resolution + depth
+    mov     di, VBE_DISPI_INDEX_XRES
+    mov     si, bx
+    call    bga_write
+    mov     di, VBE_DISPI_INDEX_YRES
+    mov     si, r12w
+    call    bga_write
+    mov     di, VBE_DISPI_INDEX_BPP
+    mov     si, FB_BPP
+    call    bga_write
+    ; keep virtual size = full mapping (pitch unchanged)
+    mov     di, VBE_DISPI_INDEX_VIRT_WIDTH
+    mov     si, FB_WIDTH
+    call    bga_write
+    mov     di, VBE_DISPI_INDEX_VIRT_HEIGHT
+    mov     si, FB_HEIGHT
+    call    bga_write
+    mov     di, VBE_DISPI_INDEX_X_OFFSET
+    xor     si, si
+    call    bga_write
+    mov     di, VBE_DISPI_INDEX_Y_OFFSET
+    xor     si, si
+    call    bga_write
+    ; enable LFB
+    mov     di, VBE_DISPI_INDEX_ENABLE
+    mov     si, VBE_DISPI_ENABLED | VBE_DISPI_LFB_ENABLED
+    call    bga_write
+    ; read-back XRES to confirm (SPEC hardware requirement)
+    mov     dx, VBE_DISPI_IOPORT_INDEX
+    mov     ax, VBE_DISPI_INDEX_XRES
+    out     dx, ax
+    mov     dx, VBE_DISPI_IOPORT_DATA
+    in      ax, dx
+    movzx   eax, ax
+    cmp     eax, ebx
+    jne     .hw_fail
+    ; publish new current geometry
+    mov     [rel g_fb_w], ebx
+    mov     [rel g_fb_h], r12d
+    mov     byte [rel g_draw_lock], 0
+    xor     eax, eax
+    jmp     .out
+.hw_fail:
+    ; rollback previous (SPEC R7)
+    mov     edi, [rel g_fb_prev_w]
+    mov     esi, [rel g_fb_prev_h]
+    ; re-program previous without recursion (inline minimal)
+    mov     di, VBE_DISPI_INDEX_ENABLE
+    mov     si, VBE_DISPI_DISABLED
+    call    bga_write
+    mov     di, VBE_DISPI_INDEX_XRES
+    mov     si, word [rel g_fb_prev_w]
+    call    bga_write
+    mov     di, VBE_DISPI_INDEX_YRES
+    mov     si, word [rel g_fb_prev_h]
+    call    bga_write
+    mov     di, VBE_DISPI_INDEX_ENABLE
+    mov     si, VBE_DISPI_ENABLED | VBE_DISPI_LFB_ENABLED
+    call    bga_write
+    mov     byte [rel g_draw_lock], 0
+    mov     eax, -1
+    jmp     .out
+.bad:
+    mov     eax, -1
+.out:
     pop     r12
     pop     rbx
     ret
@@ -1510,6 +1626,11 @@ ps2_tbl_shift:
 section .bss
 alignb 8
 g_lfb_phys:             resq 1
+g_fb_w:                 resd 1
+g_fb_h:                 resd 1
+g_fb_prev_w:            resd 1
+g_fb_prev_h:            resd 1
+g_draw_lock:            resb 1
 g_apic_base:            resq 1
 g_tsc_hz:               resq 1
 g_tsc_mhz:              resq 1

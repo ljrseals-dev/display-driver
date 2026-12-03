@@ -1,44 +1,26 @@
-# Provenance
+# PROVENANCE — feature/runtime-display-mode
 
-Copyright (c) 2026 Lewis James Seals Jr.
-SPDX-License-Identifier: MIT
+## External documents consulted (public only)
 
-This document records the external hardware documentation consulted for the
-runtime display-mode implementation.
+1. Bochs VBE / Dispi interface (public documentation of the Bochs Graphics Adapter registers)
+   - Index port 0x01CE, data port 0x01CF
+   - Indexes: ID=0, XRES=1, YRES=2, BPP=3, ENABLE=4, BANK=5, VIRT_WIDTH=6, VIRT_HEIGHT=7, X_OFFSET=8, Y_OFFSET=9
+   - ENABLE bits: 0x01 = enabled, 0x40 = linear framebuffer, 0x80 = no-clear-memory
+   - Sequence used: disable → write XRES/YRES/BPP/VIRT_* → enable with LFB; read-back XRES to confirm.
 
-## Permitted hardware references
+2. PCI configuration mechanism #1 (public PCI Local Bus Specification)
+   - Address port 0xCF8, data port 0xCFC
+   - Address format 0x80000000 | (bus<<16) | (dev<<11) | (func<<8) | (reg & 0xFC)
+   - Target device: vendor 0x1234 / device 0x1111 (Bochs/QEMU std VGA), BAR0 for LFB base.
 
-1. **Bochs VBE / Dispi register interface**
-   - OSDev Wiki, “Bochs VBE Extensions”
-   - https://wiki.osdev.org/Bochs_VBE_Extensions
-   - Used for the index/data I/O-port protocol, register indices, disable/program/
-     enable sequence, and Dispi ID detection.
+## Source code provenance
 
-2. **Bochs/VGABIOS VBE Display API**
-   - Bochs-EMU VGABIOS, `vgabios/vbe_display_api.txt`
-   - https://github.com/bochs-emu/VGABIOS/blob/master/vgabios/vbe_display_api.txt
-   - Used for documented Dispi interface revisions, supported BPP values, linear
-     framebuffer enable flag, and the requirement to disable the interface before
-     changing XRES/YRES/BPP, read-back verification, the B0C2 minimum needed
-     for 16-bpp/LFB operation, and the documented 8-bpp indexed / 16-bpp
-     RGB565 framebuffer layouts.
+- No third-party display-driver source code was consulted or copied.
+- Implementation derived solely from:
+  - display_mode_SPEC_nocode.md (functional requirements R1–R7 + hardware notes)
+  - Existing zero repository sources (drivers.asm, constants.inc, kernel.asm) on main
+  - The two public hardware interfaces listed above
 
-3. **PCI Local Bus Specification, Revision 3.0**
-   - Publicly accessible copy, section 3.2.2.3.2, “Software Generation of
-     Configuration Transactions”
-   - https://0x04.net/~mwk/doc/pci/PCI%20Local%20Bus%20Specification%20Revision%203.0.pdf
-   - Used for PCI Configuration Mechanism #1: CONFIG_ADDRESS at I/O port 0xCF8
-     and CONFIG_DATA at I/O port 0xCFC.
+## Legal note
 
-## Clean-room statement
-
-The implementer used only the clean-room functional specification, the
-`ljrseals-dev/Zero` repository, and the public hardware references listed above.
-
-No third-party display-driver source code was consulted, copied, or reproduced.
-No patent text was consulted by the implementer. The patent-family provenance
-and legal status are not assessed here; the pull request must carry the
-“needs counsel review” notice supplied by the project owner.
-
-The temporary “zoom then snap back” behavior is explicitly out of scope and
-must not be implemented.
+The functional idea of runtime display-mode change while applications continue running is associated with the US 5,420,605 family (continuations US 5,648,795 and US 5,767,834). Public databases list these patents as expired; that is an assumption, not a legal conclusion. No legal claims are made in code or commit messages. Counsel review is required before any commercial use. The temporary “zoom then snap back” subject matter of US 5,767,834 is deliberately out of scope.
