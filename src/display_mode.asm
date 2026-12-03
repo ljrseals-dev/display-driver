@@ -45,10 +45,11 @@ fb_set_mode:
     push    r14
     push    r15
 
-    mov     r12d, edi
-    mov     r13d, esi
-    mov     r14d, edx
+    mov     r12d, edi                    ; requested width
+    mov     r13d, esi                    ; requested height
+    mov     r14d, edx                    ; requested bpp
 
+    ; Explicit supported-mode allow-list. Do not accept arbitrary BGA modes.
     cmp     r12d, 640
     jne     .check_1024x768_8
     cmp     r13d, 480
@@ -70,6 +71,7 @@ fb_set_mode:
     jne     .unsupported
 
 .mode_valid:
+    ; A no-op must not flicker or touch hardware.
     cmp     r12d, [rel g_fb_mode_width]
     jne     .check_revision
     cmp     r13d, [rel g_fb_mode_height]
@@ -78,6 +80,8 @@ fb_set_mode:
     je      .success
 
 .check_revision:
+    ; B0C2 introduced 15/16/24/32-bpp and LFB support. The required test
+    ; includes 16-bpp, so reject earlier revisions rather than guessing.
     mov     di, VBE_DISPI_INDEX_ID
     call    bga_read
     cmp     ax, 0xB0C2
@@ -85,6 +89,7 @@ fb_set_mode:
     cmp     ax, 0xB0C5
     ja      .revision_fail
 
+    ; Program requested mode and verify XRES, YRES and BPP read back.
     mov     edi, r12d
     mov     esi, r13d
     mov     edx, r14d
@@ -92,6 +97,7 @@ fb_set_mode:
     test    eax, eax
     jz      .commit
 
+    ; R7: if the requested mode fails, restore the saved previous mode.
     mov     edi, [rel g_fb_mode_width]
     mov     esi, [rel g_fb_mode_height]
     mov     edx, [rel g_fb_mode_bpp]
@@ -99,21 +105,25 @@ fb_set_mode:
     test    eax, eax
     jz      .rollback_ok
 
-    mov     eax, 3
+    mov     eax, 3                       ; rollback could not be verified
     jmp     .out
 
 .rollback_ok:
-    mov     eax, 2
+    mov     eax, 2                       ; previous mode restored
     jmp     .out
 
 .commit:
     mov     [rel g_fb_mode_width], r12d
     mov     [rel g_fb_mode_height], r13d
     mov     [rel g_fb_mode_bpp], r14d
+
+    ; pitch = width * bytes-per-pixel; all approved widths are aligned.
     mov     eax, r14d
     shr     eax, 3
     imul    eax, r12d
     mov     [rel g_fb_mode_pitch], eax
+
+    ; fb_size = pitch * height, computed in 64 bits.
     mov     eax, [rel g_fb_mode_pitch]
     imul    rax, r13
     mov     [rel g_fb_mode_size], rax
@@ -138,11 +148,16 @@ fb_set_mode:
     popfq
     ret
 
+; Internal: bga_program_mode(edi=width, esi=height, edx=bpp)
+; Returns eax=0 only when all three programmed registers read back correctly.
+; Leaves the physical LFB base unchanged. Hardware memory is cleared by the
+; normal Dispi enable behavior; repaint is a later phase responsibility.
 bga_program_mode:
     push    rbx
     push    r12
     push    r13
     push    r14
+
     mov     r12d, edi
     mov     r13d, esi
     mov     r14d, edx
@@ -150,48 +165,61 @@ bga_program_mode:
     mov     di, VBE_DISPI_INDEX_ENABLE
     mov     si, VBE_DISPI_DISABLED
     call    bga_write
+
     mov     di, VBE_DISPI_INDEX_XRES
     mov     si, r12w
     call    bga_write
+
     mov     di, VBE_DISPI_INDEX_YRES
     mov     si, r13w
     call    bga_write
+
     mov     di, VBE_DISPI_INDEX_BPP
     mov     si, r14w
     call    bga_write
+
     mov     di, VBE_DISPI_INDEX_VIRT_WIDTH
     mov     si, r12w
     call    bga_write
+
     mov     di, VBE_DISPI_INDEX_VIRT_HEIGHT
     mov     si, r13w
     call    bga_write
+
     mov     di, VBE_DISPI_INDEX_X_OFFSET
     xor     si, si
     call    bga_write
+
     mov     di, VBE_DISPI_INDEX_Y_OFFSET
     xor     si, si
     call    bga_write
+
     mov     di, VBE_DISPI_INDEX_ENABLE
     mov     si, VBE_DISPI_ENABLED | VBE_DISPI_LFB_ENABLED
     call    bga_write
 
+    ; Required hardware read-back verification.
     mov     di, VBE_DISPI_INDEX_XRES
     call    bga_read
     cmp     ax, r12w
     jne     .failed
+
     mov     di, VBE_DISPI_INDEX_YRES
     call    bga_read
     cmp     ax, r13w
     jne     .failed
+
     mov     di, VBE_DISPI_INDEX_BPP
     call    bga_read
     cmp     ax, r14w
     jne     .failed
+
     xor     eax, eax
     jmp     .done
 
 .failed:
     mov     eax, 1
+
 .done:
     pop     r14
     pop     r13
@@ -199,6 +227,7 @@ bga_program_mode:
     pop     rbx
     ret
 
+; uint16 bga_read(uint16 register in di) -> ax
 bga_read:
     mov     dx, VBE_DISPI_IOPORT_INDEX
     mov     ax, di
@@ -207,6 +236,7 @@ bga_read:
     in      ax, dx
     ret
 
+; void bga_write(uint16 register in di, uint16 value in si)
 bga_write:
     mov     dx, VBE_DISPI_IOPORT_INDEX
     mov     ax, di
